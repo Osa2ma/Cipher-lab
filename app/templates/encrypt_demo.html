@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Encryption Demo - Password Manager{% endblock %}
+{% block page_title %}Encryption Demo{% endblock %}
+
+{% block content %}
+<div class="info-banner" style="margin-bottom:24px">
+    <div class="info-title">Cipher Playground</div>
+    Choose a cipher, enter your text and key, and see encryption/decryption in action.
+</div>
+
+<div class="demo-grid">
+    <!-- Input panel -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Input</h3>
+        </div>
+        <div class="card-body">
+            <div class="form-group">
+                <label for="cipher-select">Cipher</label>
+                <select id="cipher-select" onchange="updateCipherInfo()">
+                    <optgroup label="Classical (from scratch)">
+                        <option value="atbash">Atbash (reverse alphabet)</option>
+                        <option value="monoalphabetic">Monoalphabetic (substitution)</option>
+                        <option value="multiplicative">Multiplicative (mod 26)</option>
+                        <option value="playfair">Playfair (digraph 5×5)</option>
+                    </optgroup>
+                    <optgroup label="Modern (PyCryptodome)">
+                        <option value="des">DES (INSECURE)</option>
+                        <option value="aes" selected>AES-256 (SECURE)</option>
+                    </optgroup>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="demo-text">Text</label>
+                <textarea id="demo-text" rows="3" placeholder="Enter text to encrypt or decrypt..."></textarea>
+            </div>
+
+            <div class="form-group" id="key-group">
+                <label for="demo-key" id="key-label">Key / Password</label>
+                <input type="text" id="demo-key" placeholder="Enter key...">
+                <div id="key-hint" style="font-size:0.78rem;color:var(--text-muted);margin-top:4px"></div>
+            </div>
+
+            <div style="display:flex;gap:12px">
+                <button class="btn btn-primary" onclick="demoEncrypt()">Encrypt</button>
+                <button class="btn btn-secondary" onclick="demoDecrypt()">Decrypt</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Output panel -->
+    <div>
+        <div class="card" style="margin-bottom:20px">
+            <div class="card-header">
+                <h3 class="card-title">Output</h3>
+            </div>
+            <div class="card-body">
+                <div class="output-box" id="demo-output">Result will appear here...</div>
+                <div id="demo-warning" style="margin-top:8px"></div>
+            </div>
+        </div>
+
+        <!-- Cipher info/visualization -->
+        <div class="cipher-info" id="cipher-info">
+            <h4 id="cipher-info-title">AES-256</h4>
+            <div id="cipher-info-body">
+                AES (Advanced Encryption Standard) uses a 256-bit key and 128-bit blocks.
+                It's the current industry standard, used by governments and banks worldwide.
+                Each encryption generates a random IV (Initialization Vector) to ensure
+                the same plaintext produces different ciphertext each time.
+            </div>
+            <div id="cipher-visual"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    setActivePage('encrypt-demo');
+
+    const cipherDescriptions = {
+        atbash: {
+            title: 'Atbash Cipher',
+            desc: 'Reverses the alphabet: A-Z, B-Y, C-X, etc. No key needed - there is only one possible mapping. Atbash is its own inverse: encrypting twice returns the original text. Originally used in Hebrew.',
+            keyHint: 'No key needed (mapping is fixed)',
+            keyLabel: 'Key (not used)',
+        },
+        monoalphabetic: {
+            title: 'Monoalphabetic Cipher',
+            desc: 'Each letter is replaced according to a substitution alphabet generated from a keyword. Vulnerable to frequency analysis - in English, "E" appears ~13% of the time.',
+            keyHint: 'Enter a keyword (e.g., "ZEBRA"). Duplicate letters are removed, then the rest of the alphabet is appended.',
+            keyLabel: 'Keyword',
+        },
+        multiplicative: {
+            title: 'Multiplicative Cipher',
+            desc: 'Each letter position is multiplied by the key, modulo 26. The key must be coprime to 26 (GCD = 1). Decryption uses the modular multiplicative inverse.',
+            keyHint: 'Valid keys: 1, 3, 5, 7, 9, 11, 15, 17, 19, 21, 23, 25',
+            keyLabel: 'Key (integer)',
+        },
+        playfair: {
+            title: 'Playfair Cipher',
+            desc: 'Encrypts pairs of letters (digraphs) using a 5×5 key matrix. I and J share a cell. Rules: same row → shift right, same column → shift down, rectangle → swap columns. Much harder to break than simple substitution.',
+            keyHint: 'Enter a keyword to build the 5×5 matrix (e.g., "MONARCHY")',
+            keyLabel: 'Keyword',
+        },
+        des: {
+            title: 'DES (Data Encryption Standard) - INSECURE',
+            desc: 'INSECURE. DES uses a 56-bit key and 64-bit blocks. It was the standard from 1977 to 2001 but was brute-forced in under 23 hours in 1999. Included here for educational comparison with AES only.',
+            keyHint: 'Enter a password (first 8 bytes of SHA-256 hash are used as the DES key)',
+            keyLabel: 'Password',
+        },
+        aes: {
+            title: 'AES-256 (Advanced Encryption Standard) - SECURE',
+            desc: 'AES uses a 256-bit key and 128-bit blocks in CBC mode. It\'s the current NIST standard (FIPS 197), used by governments, banks, and VPNs. Each encryption generates a unique random IV so the same plaintext encrypts differently every time.',
+            keyHint: 'Enter a password (SHA-256 hash becomes the 256-bit key)',
+            keyLabel: 'Password',
+        },
+    };
+
+    function updateCipherInfo() {
+        const cipher = document.getElementById('cipher-select').value;
+        const info = cipherDescriptions[cipher];
+        document.getElementById('cipher-info-title').textContent = info.title;
+        document.getElementById('cipher-info-body').textContent = info.desc;
+        document.getElementById('key-hint').textContent = info.keyHint;
+        document.getElementById('key-label').textContent = info.keyLabel;
+        document.getElementById('cipher-visual').innerHTML = '';
+        document.getElementById('demo-output').textContent = 'Result will appear here...';
+        document.getElementById('demo-warning').innerHTML = '';
+
+        // Hide key field for Atbash
+        document.getElementById('key-group').style.display = cipher === 'atbash' ? 'none' : 'block';
+    }
+
+    async function demoEncrypt() {
+        const text = document.getElementById('demo-text').value;
+        const cipher = document.getElementById('cipher-select').value;
+        const key = document.getElementById('demo-key').value;
+        if (!text) return showToast('Enter text first.', 'warning');
+
+        try {
+            const res = await fetch('/api/encrypt', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, cipher, key }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById('demo-output').textContent = data.result;
+                showVisual(cipher, data);
+                if (data.warning) {
+                    document.getElementById('demo-warning').innerHTML = `<span class="warning-badge">${data.warning}</span>`;
+                } else {
+                    document.getElementById('demo-warning').innerHTML = '';
+                }
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (e) { showToast('Error.', 'error'); }
+    }
+
+    async function demoDecrypt() {
+        const text = document.getElementById('demo-text').value;
+        const cipher = document.getElementById('cipher-select').value;
+        const key = document.getElementById('demo-key').value;
+        if (!text) return showToast('Enter text first.', 'warning');
+
+        try {
+            const res = await fetch('/api/decrypt', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, cipher, key }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById('demo-output').textContent = data.result;
+                if (data.warning) {
+                    document.getElementById('demo-warning').innerHTML = `<span class="warning-badge">${data.warning}</span>`;
+                } else {
+                    document.getElementById('demo-warning').innerHTML = '';
+                }
+            } else {
+                showToast(data.message, 'error');
+            }
+        } catch (e) { showToast('Error.', 'error'); }
+    }
+
+    function showVisual(cipher, data) {
+        const vis = document.getElementById('cipher-visual');
+        if (cipher === 'monoalphabetic' && data.alphabet) {
+            const plain = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+            vis.innerHTML = `
+                <div style="margin-top:12px">
+                    <strong>Substitution Alphabet:</strong>
+                    <div style="font-family:monospace;margin-top:6px;font-size:0.85rem">
+                        <div style="color:var(--text-muted)">Plain:  ${plain}</div>
+                        <div style="color:var(--accent)">Cipher: ${data.alphabet}</div>
+                    </div>
+                </div>`;
+        } else if (cipher === 'playfair' && data.matrix) {
+            vis.innerHTML = `
+                <div style="margin-top:12px">
+                    <strong>5×5 Key Matrix:</strong>
+                    <div class="matrix-grid">${data.matrix.flat().map(c => `<div class="matrix-cell">${c}</div>`).join('')}</div>
+                </div>`;
+        } else {
+            vis.innerHTML = '';
+        }
+    }
+
+    updateCipherInfo();
+</script>
+{% endblock %}

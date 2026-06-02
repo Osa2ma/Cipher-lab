@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup - Password Manager</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+    <div class="auth-page">
+        <div class="auth-card">
+            <div class="lock-icon">Setup</div>
+            <h1>Create Master Password</h1>
+            <p class="subtitle">This password protects all your credentials. Choose a strong one.</p>
+
+            <form id="setup-form" autocomplete="off">
+                <div class="form-group">
+                    <label for="setup-password">Master Password</label>
+                    <div class="input-wrapper">
+                        <input type="password" id="setup-password" placeholder="Enter master password" required
+                            autofocus>
+                        <button type="button" class="toggle-password" data-target="setup-password">Show</button>
+                    </div>
+                    <div class="strength-bar-track" style="margin-top:8px">
+                        <div class="strength-bar-fill" id="setup-strength-bar"></div>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;margin-top:4px">
+                        <span id="setup-strength-label" style="font-size:0.82rem"></span>
+                        <span id="setup-strength-score" style="font-size:0.82rem;color:var(--text-muted)"></span>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="setup-confirm">Confirm Password</label>
+                    <div class="input-wrapper">
+                        <input type="password" id="setup-confirm" placeholder="Confirm password" required>
+                        <button type="button" class="toggle-password" data-target="setup-confirm">Show</button>
+                    </div>
+                </div>
+
+                <div class="error-message" id="setup-error"></div>
+
+                <button type="submit" class="btn btn-primary btn-block" id="setup-submit">
+                    <span class="spinner"></span>
+                    <span class="btn-text">Create Vault</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toast-container"></div>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script>
+        const form = document.getElementById('setup-form');
+        const pwdInput = document.getElementById('setup-password');
+        const confirmInput = document.getElementById('setup-confirm');
+        const submitBtn = document.getElementById('setup-submit');
+        const errorEl = document.getElementById('setup-error');
+
+        // Live strength checking
+        let strengthDebounce;
+        pwdInput.addEventListener('input', () => {
+            clearTimeout(strengthDebounce);
+            strengthDebounce = setTimeout(async () => {
+                const pwd = pwdInput.value;
+                if (!pwd) {
+                    document.getElementById('setup-strength-bar').style.width = '0%';
+                    document.getElementById('setup-strength-label').textContent = '';
+                    document.getElementById('setup-strength-score').textContent = '';
+                    return;
+                }
+                try {
+                    const res = await fetch('/api/strength', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ password: pwd }),
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        const s = data.strength;
+                        const bar = document.getElementById('setup-strength-bar');
+                        bar.style.width = s.score + '%';
+                        bar.style.background = getStrengthColor(s.label);
+                        document.getElementById('setup-strength-label').textContent = s.label;
+                        document.getElementById('setup-strength-label').style.color = getStrengthColor(s.label);
+                        document.getElementById('setup-strength-score').textContent = s.score + '/100';
+                    }
+                } catch (e) { }
+            }, 300);
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorEl.classList.remove('visible');
+
+            const password = pwdInput.value;
+            const confirm = confirmInput.value;
+
+            if (!password || !confirm) return;
+
+            submitBtn.classList.add('loading');
+            submitBtn.disabled = true;
+
+            try {
+                const res = await fetch('/api/setup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password, confirm }),
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showToast('Vault created!', 'success');
+                    setTimeout(() => window.location.href = '/dashboard', 500);
+                } else {
+                    errorEl.textContent = data.message;
+                    errorEl.classList.add('visible');
+                }
+            } catch (e) {
+                errorEl.textContent = 'Connection error.';
+                errorEl.classList.add('visible');
+            } finally {
+                submitBtn.classList.remove('loading');
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+
+</html>

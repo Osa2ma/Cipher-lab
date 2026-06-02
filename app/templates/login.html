@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unlock Vault - Password Manager</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+    <div class="auth-page">
+        <div class="auth-card">
+            <div class="lock-icon">🔐</div>
+            <h1>Unlock Your Vault</h1>
+            <p class="subtitle">Enter your master password to access your credentials.</p>
+
+            <form id="login-form" autocomplete="off">
+                <div class="form-group">
+                    <label for="login-password">Master Password</label>
+                    <div class="input-wrapper">
+                        <input type="password" id="login-password" placeholder="Enter master password" required
+                            autofocus>
+                        <button type="button" class="toggle-password" data-target="login-password">Show</button>
+                    </div>
+                </div>
+
+                <div class="error-message" id="login-error"></div>
+
+                <button type="submit" class="btn btn-primary btn-block" id="login-submit">
+                    <span class="spinner"></span>
+                    <span class="btn-text">Unlock</span>
+                </button>
+            </form>
+
+            <div class="info-banner">
+                <strong>Your data is encrypted</strong><br>
+                All credentials are encrypted with <strong>AES-256</strong> using a key
+                derived from your master password via <strong>SHA-256</strong>.
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toast-container"></div>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script>
+        const form = document.getElementById('login-form');
+        const pwdInput = document.getElementById('login-password');
+        const submitBtn = document.getElementById('login-submit');
+        const errorEl = document.getElementById('login-error');
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorEl.classList.remove('visible');
+            const password = pwdInput.value;
+            if (!password) return;
+
+            submitBtn.classList.add('loading');
+            submitBtn.disabled = true;
+
+            try {
+                const res = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password }),
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showToast('Vault unlocked!', 'success');
+                    setTimeout(() => window.location.href = '/dashboard', 500);
+                } else {
+                    errorEl.textContent = data.message;
+                    errorEl.classList.add('visible');
+                    pwdInput.value = '';
+                    pwdInput.focus();
+                }
+            } catch (e) {
+                errorEl.textContent = 'Connection error.';
+                errorEl.classList.add('visible');
+            } finally {
+                submitBtn.classList.remove('loading');
+                submitBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+
+</html>

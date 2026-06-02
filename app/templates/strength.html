@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Strength Check - Password Manager{% endblock %}
+{% block page_title %}Password Strength Checker{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:700px">
+    <div class="card-body">
+        <div class="form-group">
+            <label for="strength-input">Enter a password to analyze</label>
+            <div class="input-wrapper">
+                <input type="text" id="strength-input" placeholder="Type a password..." autofocus>
+            </div>
+        </div>
+        <button class="btn btn-primary" id="btn-analyze" onclick="analyzePassword()">
+            <span class="spinner"></span>
+            <span class="btn-text">Analyze Strength</span>
+        </button>
+    </div>
+</div>
+
+<div class="results-panel" id="results-panel">
+    <!-- Score -->
+    <div class="card" style="max-width:700px;margin-top:20px">
+        <div class="card-body">
+            <div class="score-display">
+                <div class="score-big" id="result-score">0</div>
+                <div class="score-label" id="result-label">-</div>
+                <div class="strength-bar-track" style="max-width:400px;margin:12px auto 0">
+                    <div class="strength-bar-fill" id="result-bar"></div>
+                </div>
+            </div>
+            <div style="display:flex;justify-content:center;gap:32px;margin-top:16px;font-size:0.88rem;color:var(--text-secondary)">
+                <div>Entropy: <strong id="result-entropy">-</strong></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Criteria -->
+    <div class="card" style="max-width:700px;margin-top:20px">
+        <div class="card-header"><h3 class="card-title">Criteria</h3></div>
+        <div class="card-body">
+            <ul class="criteria-list" id="criteria-list"></ul>
+        </div>
+    </div>
+
+    <!-- Suggestions -->
+    <div class="card" style="max-width:700px;margin-top:20px" id="suggestions-card">
+        <div class="card-header"><h3 class="card-title">Suggestions</h3></div>
+        <div class="card-body">
+            <ul id="suggestions-list" style="padding-left:20px;font-size:0.9rem;color:var(--text-secondary)"></ul>
+        </div>
+    </div>
+</div>
+
+<div class="info-banner" style="max-width:700px;margin-top:24px">
+    <div class="info-title">How Entropy Is Calculated</div>
+    <p><strong>Entropy = length × log₂(charset_size)</strong></p>
+    <p style="margin-top:6px">Charset sizes: lowercase=26, +uppercase=52, +digits=62, +symbols=94</p>
+    <p style="margin-top:6px">Higher entropy = more possible combinations = harder to brute-force.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    setActivePage('strength');
+
+    async function analyzePassword() {
+        const input = document.getElementById('strength-input');
+        const password = input ? input.value : '';
+        if (!password) return showToast('Enter a password.', 'warning');
+
+        const btn = document.getElementById('btn-analyze');
+        btn.classList.add('loading'); btn.disabled = true;
+
+        try {
+            const res = await fetch('/api/strength', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password }),
+            });
+            const data = await res.json();
+            if (data.success) renderStrength(data.strength);
+        } catch (e) { showToast('Error.', 'error'); }
+        finally { btn.classList.remove('loading'); btn.disabled = false; }
+    }
+
+    function renderStrength(s) {
+        document.getElementById('results-panel').classList.add('visible');
+        document.getElementById('result-score').textContent = s.score;
+        document.getElementById('result-score').style.color = getStrengthColor(s.label);
+        document.getElementById('result-label').textContent = s.label;
+        document.getElementById('result-label').style.color = getStrengthColor(s.label);
+        const bar = document.getElementById('result-bar');
+        bar.style.width = s.score + '%';
+        bar.style.background = getStrengthColor(s.label);
+        document.getElementById('result-entropy').textContent = s.entropy + ' bits';
+
+        const criteria = s.criteria;
+        const items = [
+            { label: 'Length ≥ 12 characters', pass: criteria.length_ok },
+            { label: 'Contains lowercase (a–z)', pass: criteria.has_lowercase },
+            { label: 'Contains uppercase (A–Z)', pass: criteria.has_uppercase },
+            { label: 'Contains digits (0–9)', pass: criteria.has_digits },
+            { label: 'Contains symbols (!@#$)', pass: criteria.has_symbols },
+            { label: 'Not a common password', pass: criteria.no_common },
+            { label: 'No sequential characters', pass: criteria.no_sequential },
+            { label: 'No repeated characters', pass: criteria.no_repeated },
+        ];
+        document.getElementById('criteria-list').innerHTML = items.map(i =>
+            `<li class="criteria-item ${i.pass ? 'pass' : 'fail'}"><span class="criteria-icon">${i.pass ? 'PASS' : 'FAIL'}</span> ${i.label}</li>`
+        ).join('');
+
+        const sugCard = document.getElementById('suggestions-card');
+        const sugList = document.getElementById('suggestions-list');
+        if (s.suggestions && s.suggestions.length) {
+            sugCard.style.display = 'block';
+            sugList.innerHTML = s.suggestions.map(x => `<li>${escapeHtml(x)}</li>`).join('');
+        } else {
+            sugCard.style.display = 'none';
+        }
+    }
+
+    document.getElementById('strength-input').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); analyzePassword(); }
+    });
+</script>
+{% endblock %}

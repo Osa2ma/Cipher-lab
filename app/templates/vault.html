@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% block title %}Vault - Password Manager{% endblock %}
+{% block page_title %}Credential Vault{% endblock %}
+
+{% block topbar_actions %}
+<button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add Credential</button>
+{% endblock %}
+
+{% block content %}
+<!-- Search -->
+<div class="form-group" style="max-width:400px;margin-bottom:20px">
+    <div class="input-wrapper">
+        <input type="text" id="vault-search" placeholder="Search by service name...">
+    </div>
+</div>
+
+<!-- Entries table -->
+<div class="card">
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Service</th>
+                    <th>Username</th>
+                    <th>Password</th>
+                    <th>Added</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="vault-entries-body">
+                <tr><td colspan="5"><div class="empty-state"><div class="empty-icon">🔐</div><p>No credentials.</p><button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add</button></div></td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add/Edit modal -->
+<div class="modal-overlay" id="credential-modal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="modal-title">Add Credential</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="edit-entry-id">
+            <div class="form-group">
+                <label for="cred-service">Service</label>
+                <input type="text" id="cred-service" placeholder="e.g., GitHub">
+            </div>
+            <div class="form-group">
+                <label for="cred-username">Username</label>
+                <input type="text" id="cred-username" placeholder="e.g., user@example.com">
+            </div>
+            <div class="form-group">
+                <label for="cred-password">Password</label>
+                <div class="input-wrapper">
+                    <input type="password" id="cred-password" placeholder="password">
+                    <button type="button" class="toggle-password" data-target="cred-password">Show</button>
+                </div>
+                <div style="display:flex;gap:8px;margin-top:8px">
+                    <button class="btn btn-secondary btn-sm" type="button" onclick="genForModal()">Generate</button>
+                </div>
+                <div class="strength-bar-track" style="margin-top:8px">
+                    <div class="strength-bar-fill" id="cred-strength-bar"></div>
+                </div>
+                <span id="cred-strength-label" style="font-size:0.82rem"></span>
+            </div>
+            <div class="error-message" id="cred-error"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+            <button class="btn btn-primary" id="cred-submit" onclick="saveCredential()">
+                <span class="spinner"></span>
+                <span class="btn-text">Save</span>
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    setActivePage('vault');
+
+    async function loadVault() {
+        try {
+            const search = document.getElementById('vault-search').value.trim();
+            const url = search ? `/api/vault?search=${encodeURIComponent(search)}` : '/api/vault';
+            const res = await apiFetch(url);
+            const data = await res.json();
+            if (!data.success) return;
+            renderEntries(data.entries);
+        } catch (e) { console.error(e); }
+    }
+
+    function renderEntries(entries) {
+        const tbody = document.getElementById('vault-entries-body');
+        if (!entries || !entries.length) {
+            tbody.innerHTML = '<tr><td colspan="5"><div class="empty-state"><div class="empty-icon">🔐</div><p>No credentials.</p><button class="btn btn-primary btn-sm" onclick="openAddModal()">+ Add</button></div></td></tr>';
+            return;
+        }
+        tbody.innerHTML = entries.map(e => `
+            <tr>
+                <td><strong>${escapeHtml(e.service)}</strong></td>
+                <td>${escapeHtml(e.username)}</td>
+                <td><span class="password-masked" id="vpwd-${e.id}">--------</span></td>
+                <td>${formatDate(e.created_at)}</td>
+                <td class="table-actions">
+                    <button class="btn btn-ghost btn-sm" onclick="revealVPwd(${e.id})" title="Show">Show</button>
+                    <button class="btn btn-ghost btn-sm" onclick="copyVPwd(${e.id})" title="Copy">Copy</button>
+                    <button class="btn btn-ghost btn-sm" onclick="editEntry(${e.id})" title="Edit">Edit</button>
+                    <button class="btn btn-ghost btn-sm" onclick="delEntry(${e.id})" title="Delete">Del</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    // Search debounce
+    let sd;
+    document.getElementById('vault-search').addEventListener('input', () => { clearTimeout(sd); sd = setTimeout(loadVault, 300); });
+
+    async function revealVPwd(id) {
+        try {
+            const res = await apiFetch(`/api/vault/${id}/reveal`, { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                const el = document.getElementById(`vpwd-${id}`);
+                el.textContent = data.password; el.classList.remove('password-masked');
+                setTimeout(() => { el.textContent = '--------'; el.classList.add('password-masked'); }, 10000);
+            }
+        } catch (e) { showToast('Error.', 'error'); }
+    }
+
+    let clipTimer;
+    async function copyVPwd(id) {
+        try {
+            const res = await apiFetch(`/api/vault/${id}/reveal`, { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                await navigator.clipboard.writeText(data.password);
+                showToast('Copied! Clears in 20s.', 'success');
+                clearTimeout(clipTimer);
+                clipTimer = setTimeout(async () => { try { await navigator.clipboard.writeText(''); showToast('Clipboard cleared.', 'info'); } catch(e){} }, 20000);
+            }
+        } catch (e) { showToast('Error.', 'error'); }
+    }
+
+    function openAddModal() {
+        document.getElementById('modal-title').textContent = 'Add Credential';
+        document.getElementById('edit-entry-id').value = '';
+        document.getElementById('cred-service').value = '';
+        document.getElementById('cred-username').value = '';
+        document.getElementById('cred-password').value = '';
+        document.getElementById('cred-strength-bar').style.width = '0%';
+        document.getElementById('cred-strength-label').textContent = '';
+        document.getElementById('cred-error').classList.remove('visible');
+        document.getElementById('credential-modal').classList.add('active');
+    }
+
+    async function editEntry(id) {
+        try {
+            const res = await apiFetch(`/api/vault/${id}/reveal`, { method: 'POST' });
+            const data = await res.json();
+            if (!data.success) return showToast('Error.', 'error');
+
+            const listRes = await apiFetch('/api/vault');
+            const listData = await listRes.json();
+            const meta = listData.entries.find(e => e.id === id);
+
+            document.getElementById('modal-title').textContent = 'Edit Credential';
+            document.getElementById('edit-entry-id').value = id;
+            document.getElementById('cred-service').value = meta ? meta.service : '';
+            document.getElementById('cred-username').value = meta ? meta.username : '';
+            document.getElementById('cred-password').value = data.password;
+            document.getElementById('cred-error').classList.remove('visible');
+            document.getElementById('credential-modal').classList.add('active');
+        } catch (e) { showToast('Error.', 'error'); }
+    }
+
+    function closeModal() { document.getElementById('credential-modal').classList.remove('active'); }
+
+    async function saveCredential() {
+        const entryId = document.getElementById('edit-entry-id').value;
+        const service = document.getElementById('cred-service').value.trim();
+        const username = document.getElementById('cred-username').value.trim();
+        const password = document.getElementById('cred-password').value;
+        const errorEl = document.getElementById('cred-error');
+        const btn = document.getElementById('cred-submit');
+
+        if (!service || !username || !password) {
+            errorEl.textContent = 'All fields required.'; errorEl.classList.add('visible'); return;
+        }
+
+        btn.classList.add('loading'); btn.disabled = true; errorEl.classList.remove('visible');
+        try {
+            const url = entryId ? `/api/vault/${entryId}` : '/api/vault';
+            const method = entryId ? 'PUT' : 'POST';
+            const res = await apiFetch(url, { method, body: JSON.stringify({ service, username, password }) });
+            const data = await res.json();
+            if (data.success) { showToast(data.message, 'success'); closeModal(); loadVault(); }
+            else { errorEl.textContent = data.message; errorEl.classList.add('visible'); }
+        } catch (e) { errorEl.textContent = 'Error.'; errorEl.classList.add('visible'); }
+        finally { btn.classList.remove('loading'); btn.disabled = false; }
+    }
+
+    function delEntry(id) {
+        showConfirm('Delete Credential', 'Are you sure?', async () => {
+            try {
+                const res = await apiFetch(`/api/vault/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+                if (data.success) { showToast('Deleted.', 'success'); loadVault(); }
+                else showToast(data.message, 'error');
+            } catch (e) { showToast('Error.', 'error'); }
+        });
+    }
+
+    async function genForModal() {
+        try {
+            const res = await fetch('/api/generate', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({length:20}) });
+            const data = await res.json();
+            if (data.success) {
+                const input = document.getElementById('cred-password');
+                input.value = data.password; input.type = 'text';
+                // Update strength bar
+                const bar = document.getElementById('cred-strength-bar');
+                bar.style.width = data.strength.score + '%';
+                bar.style.background = getStrengthColor(data.strength.label);
+                document.getElementById('cred-strength-label').textContent = data.strength.label;
+                document.getElementById('cred-strength-label').style.color = getStrengthColor(data.strength.label);
+            }
+        } catch (e) { showToast('Error.', 'error'); }
+    }
+
+    // Strength check on password input in modal
+    const credPwd = document.getElementById('cred-password');
+    let cd; if (credPwd) credPwd.addEventListener('input', () => { clearTimeout(cd); cd = setTimeout(async () => {
+        if (!credPwd.value) { document.getElementById('cred-strength-bar').style.width = '0%'; document.getElementById('cred-strength-label').textContent = ''; return; }
+        try { const r = await fetch('/api/strength', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:credPwd.value})}); const d = await r.json(); if(d.success){const s=d.strength; document.getElementById('cred-strength-bar').style.width = s.score+'%'; document.getElementById('cred-strength-bar').style.background = getStrengthColor(s.label); document.getElementById('cred-strength-label').textContent = s.label; document.getElementById('cred-strength-label').style.color = getStrengthColor(s.label);}} catch(e){}
+    }, 300); });
+
+    loadVault();
+</script>
+{% endblock %}

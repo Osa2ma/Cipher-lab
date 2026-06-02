@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Password Manager Simulator - Educational cybersecurity project.">
+    <title>{% block title %}Password Manager Simulator{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+    {% block layout %}
+    <div class="app-layout" id="app-layout">
+        <!-- Hamburger (mobile) -->
+        <button class="hamburger" id="hamburger-btn" aria-label="Toggle menu">Menu</button>
+
+        <!-- Sidebar overlay (mobile) -->
+        <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-icon">🔐</div>
+                <div>
+                    <span class="brand-text">Vault</span>
+                    <span class="brand-sub">Password Manager</span>
+                </div>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="/dashboard" data-page="dashboard" id="nav-dashboard">
+                    <span class="nav-icon"></span> Dashboard
+                </a>
+                <a href="/vault" data-page="vault" id="nav-vault">
+                    <span class="nav-icon"></span> Vault
+                </a>
+                <a href="/encrypt-demo" data-page="encrypt-demo" id="nav-encrypt">
+                    <span class="nav-icon"></span> Encryption Demo
+                </a>
+                <a href="/steganography" data-page="steganography" id="nav-steg">
+                    <span class="nav-icon"></span> Steganography
+                </a>
+                <a href="/generator" data-page="generator" id="nav-generator">
+                    <span class="nav-icon"></span> Generator
+                </a>
+                <a href="/strength" data-page="strength" id="nav-strength">
+                    <span class="nav-icon"></span> Strength Check
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <button class="btn-lock" id="btn-logout">Lock & Logout</button>
+            </div>
+        </aside>
+
+        <!-- Main content -->
+        <main class="main-content">
+            <header class="topbar">
+                <h2 class="topbar-title">{% block page_title %}Dashboard{% endblock %}</h2>
+                <div class="topbar-actions">{% block topbar_actions %}{% endblock %}</div>
+            </header>
+            <div class="page-content">{% block content %}{% endblock %}</div>
+        </main>
+    </div>
+    {% endblock %}
+
+    <!-- Toast container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <!-- Confirm dialog -->
+    <div class="confirm-overlay" id="confirm-overlay">
+        <div class="confirm-dialog">
+            <h3 id="confirm-title">Are you sure?</h3>
+            <p id="confirm-message">This action cannot be undone.</p>
+            <div class="confirm-actions">
+                <button class="btn btn-secondary" id="confirm-cancel">Cancel</button>
+                <button class="btn btn-danger" id="confirm-ok">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+
+</html>

@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - Vault{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block topbar_actions %}
+<a href="/vault" class="btn btn-primary btn-sm">+ Add Credential</a>
+{% endblock %}
+
+{% block content %}
+<!-- Stats cards -->
+<div class="stats-grid" id="stats-grid">
+    <div class="stat-card purple">
+
+        <div class="stat-label">Total Credentials</div>
+        <div class="stat-value" id="stat-total">-</div>
+    </div>
+    <div class="stat-card green">
+
+        <div class="stat-label">Strong Passwords</div>
+        <div class="stat-value" id="stat-strong">-</div>
+    </div>
+    <div class="stat-card red">
+
+        <div class="stat-label">Weak Passwords</div>
+        <div class="stat-value" id="stat-weak">-</div>
+    </div>
+    <div class="stat-card blue">
+
+        <div class="stat-label">Avg. Score</div>
+        <div class="stat-value" id="stat-avg">-</div>
+    </div>
+</div>
+
+<!-- Hash comparison - educational display -->
+<div class="hash-compare" id="hash-section">
+    <div class="info-title" style="margin-bottom:12px">Master Password Hash</div>
+    <div class="hash-row">
+        <div class="hash-label md5">MD5 (128-bit)</div>
+        <div class="hash-value" id="hash-md5">-</div>
+    </div>
+    <div class="hash-row">
+        <div class="hash-label sha256">SHA-256 (256-bit)</div>
+        <div class="hash-value" id="hash-sha256">-</div>
+    </div>
+    <div style="font-size:0.8rem;color:var(--text-muted);margin-top:8px">
+        Notice: SHA-256 produces a <strong>64-character</strong> hex string (256 bits),
+        while MD5 produces only <strong>32 characters</strong> (128 bits).
+        MD5 is shown for comparison only - it is broken and should never be used for security.
+    </div>
+</div>
+
+<!-- Recent entries -->
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Recently Added</h3>
+    </div>
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>Service</th>
+                    <th>Username</th>
+                    <th>Password</th>
+                    <th>Strength</th>
+                    <th>Added</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="recent-entries-body">
+                <tr>
+                    <td colspan="6">
+                        <div class="empty-state">
+                            <div class="empty-icon">--</div>
+                            <p>No credentials yet.</p>
+                        </div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Info -->
+<div class="info-banner" style="margin-top:28px">
+    <div class="info-title">How Your Data Is Protected</div>
+    <p>Every password in the vault is encrypted with <strong>AES-256</strong>. The encryption
+        key is derived from the master password using <strong>SHA-256</strong>. The master password
+        is stored only as a <strong>salted SHA-256 hash</strong> - the plaintext is never saved.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    setActivePage('dashboard');
+
+    async function loadDashboard() {
+        try {
+            const res = await apiFetch('/api/vault/stats');
+            const data = await res.json();
+            if (!data.success) return;
+
+            document.getElementById('stat-total').textContent = data.stats.total;
+            document.getElementById('stat-strong').textContent = data.stats.strong;
+            document.getElementById('stat-weak').textContent = data.stats.weak;
+            document.getElementById('stat-avg').textContent = data.stats.avg_score;
+
+            // Show hashes
+            if (data.hashes) {
+                document.getElementById('hash-md5').textContent = data.hashes.md5 || '-';
+                document.getElementById('hash-sha256').textContent = data.hashes.sha256 || '-';
+            }
+
+            // Recent entries
+            const tbody = document.getElementById('recent-entries-body');
+            if (data.recent && data.recent.length > 0) {
+                tbody.innerHTML = data.recent.map(entry => `
+                    <tr>
+                        <td><strong>${escapeHtml(entry.service)}</strong></td>
+                        <td>${escapeHtml(entry.username)}</td>
+                        <td><span class="password-masked" id="pwd-${entry.id}">--------</span></td>
+                        <td><span class="strength-badge ${getStrengthClass(entry.strength_label)}">${entry.strength_label}</span></td>
+                        <td>${formatDate(entry.created_at)}</td>
+                        <td class="table-actions">
+                            <button class="btn btn-ghost btn-sm" onclick="revealPwd(${entry.id})">Show</button>
+                        </td>
+                    </tr>
+                `).join('');
+            }
+        } catch (e) { console.error('Dashboard error:', e); }
+    }
+
+    async function revealPwd(id) {
+        try {
+            const res = await apiFetch(`/api/vault/${id}/reveal`, { method: 'POST' });
+            const data = await res.json();
+            if (data.success) {
+                const el = document.getElementById(`pwd-${id}`);
+                el.textContent = data.password;
+                el.classList.remove('password-masked');
+                setTimeout(() => { el.textContent = '--------'; el.classList.add('password-masked'); }, 10000);
+            }
+        } catch (e) { showToast('Failed.', 'error'); }
+    }
+
+    loadDashboard();
+</script>
+{% endblock %}

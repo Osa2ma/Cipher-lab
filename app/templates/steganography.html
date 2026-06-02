@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Steganography - Password Manager{% endblock %}
+{% block page_title %}Steganography{% endblock %}
+
+{% block content %}
+<div class="info-banner" style="margin-bottom:24px">
+    <div class="info-title">LSB Steganography - Hide Passwords in Images</div>
+    Steganography hides data by modifying the <strong>Least Significant Bit</strong> of each
+    pixel's color channel. The change is invisible to the human eye - the image looks identical.
+    Upload a PNG image and hide a secret message inside it, or decode a message from a
+    previously encoded image.
+</div>
+
+<div class="steg-grid">
+    <!-- Encode panel -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Hide Message</h3>
+        </div>
+        <div class="card-body">
+            <div class="form-group">
+                <label>1. Choose an image (PNG)</label>
+                <div class="upload-area" id="encode-dropzone" onclick="document.getElementById('encode-file').click()">
+                    <div>Click to select an image</div>
+                    <div style="font-size:0.8rem;margin-top:6px;color:var(--text-muted)">PNG recommended for lossless
+                        quality</div>
+                    <img id="encode-preview" class="preview-img" style="display:none">
+                </div>
+                <input type="file" id="encode-file" accept="image/png,image/bmp" style="display:none"
+                    onchange="previewEncode(this)">
+            </div>
+
+            <div class="form-group">
+                <label for="steg-message">2. Enter the message to hide</label>
+                <textarea id="steg-message" rows="3" placeholder="Enter secret text (e.g., a password)..."></textarea>
+            </div>
+
+            <button class="btn btn-primary" onclick="encodeImage()" id="btn-encode">
+                <span class="spinner"></span>
+                <span class="btn-text">Hide in Image</span>
+            </button>
+            <div id="encode-result" style="margin-top:12px"></div>
+        </div>
+    </div>
+
+    <!-- Decode panel -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Reveal Message</h3>
+        </div>
+        <div class="card-body">
+            <div class="form-group">
+                <label>Upload an image with hidden data</label>
+                <div class="upload-area" id="decode-dropzone" onclick="document.getElementById('decode-file').click()">
+                    <div>Click to select an encoded image</div>
+                    <img id="decode-preview" class="preview-img" style="display:none">
+                </div>
+                <input type="file" id="decode-file" accept="image/png,image/bmp" style="display:none"
+                    onchange="previewDecode(this)">
+            </div>
+
+            <button class="btn btn-primary" onclick="decodeImage()" id="btn-decode">
+                <span class="spinner"></span>
+                <span class="btn-text">Reveal Message</span>
+            </button>
+
+            <div id="decode-result" style="margin-top:16px">
+                <div class="output-box" id="decoded-message" style="display:none"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    setActivePage('steganography');
+
+    function previewEncode(input) {
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = document.getElementById('encode-preview');
+                img.src = e.target.result; img.style.display = 'block';
+                document.getElementById('encode-dropzone').classList.add('has-file');
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function previewDecode(input) {
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = document.getElementById('decode-preview');
+                img.src = e.target.result; img.style.display = 'block';
+                document.getElementById('decode-dropzone').classList.add('has-file');
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    async function encodeImage() {
+        const fileInput = document.getElementById('encode-file');
+        const message = document.getElementById('steg-message').value;
+        if (!fileInput.files[0]) return showToast('Select an image.', 'warning');
+        if (!message) return showToast('Enter a message.', 'warning');
+
+        const btn = document.getElementById('btn-encode');
+        btn.classList.add('loading'); btn.disabled = true;
+
+        const formData = new FormData();
+        formData.append('image', fileInput.files[0]);
+        formData.append('message', message);
+
+        try {
+            const res = await fetch('/api/steg/encode', { method: 'POST', body: formData });
+            if (res.ok) {
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                document.getElementById('encode-result').innerHTML = `
+                    <a href="${url}" download="hidden_message.png" class="btn btn-secondary btn-sm">
+                        Download Encoded Image
+                    </a>
+                    <span style="font-size:0.82rem;color:var(--green);margin-left:8px">Message hidden successfully!</span>
+                `;
+                showToast('Message hidden!', 'success');
+            } else {
+                const data = await res.json();
+                showToast(data.message || 'Error.', 'error');
+            }
+        } catch (e) { showToast('Error encoding.', 'error'); }
+        finally { btn.classList.remove('loading'); btn.disabled = false; }
+    }
+
+    async function decodeImage() {
+        const fileInput = document.getElementById('decode-file');
+        if (!fileInput.files[0]) return showToast('Select an image.', 'warning');
+
+        const btn = document.getElementById('btn-decode');
+        btn.classList.add('loading'); btn.disabled = true;
+
+        const formData = new FormData();
+        formData.append('image', fileInput.files[0]);
+
+        try {
+            const res = await fetch('/api/steg/decode', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (data.success) {
+                const msgBox = document.getElementById('decoded-message');
+                msgBox.textContent = data.message;
+                msgBox.style.display = 'block';
+                showToast('Message revealed!', 'success');
+            } else {
+                showToast(data.message || 'No hidden message found.', 'error');
+            }
+        } catch (e) { showToast('Error decoding.', 'error'); }
+        finally { btn.classList.remove('loading'); btn.disabled = false; }
+    }
+</script>
+{% endblock %}

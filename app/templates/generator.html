@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Generator - Password Manager{% endblock %}
+{% block page_title %}Password Generator{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:600px">
+    <div class="card-body">
+        <div class="form-group">
+            <label>Length: <strong id="gen-length-value">20</strong></label>
+            <input type="range" id="gen-length" min="8" max="128" value="20"
+                oninput="document.getElementById('gen-length-value').textContent=this.value">
+        </div>
+
+        <div class="checkbox-group">
+            <label class="checkbox-label"><input type="checkbox" id="gen-lower" checked> a-z</label>
+            <label class="checkbox-label"><input type="checkbox" id="gen-upper" checked> A-Z</label>
+            <label class="checkbox-label"><input type="checkbox" id="gen-digits" checked> 0-9</label>
+            <label class="checkbox-label"><input type="checkbox" id="gen-symbols" checked> !@#$</label>
+        </div>
+
+        <button class="btn btn-primary" onclick="genPassword()" id="btn-generate">
+            <span class="spinner"></span>
+            <span class="btn-text">Generate</span>
+        </button>
+        <button class="btn btn-secondary" onclick="copyGen()" id="btn-copy-gen" disabled>Copy</button>
+    </div>
+</div>
+
+<div class="card" style="max-width:600px;margin-top:20px" id="gen-output-card">
+    <div class="card-body">
+        <div class="output-box" id="gen-output" style="font-size:1.1rem;text-align:center">Click Generate to create a
+            password</div>
+        <div id="gen-strength" style="margin-top:12px;text-align:center"></div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    setActivePage('generator');
+    let genPwd = '';
+
+    async function genPassword() {
+        const btn = document.getElementById('btn-generate');
+        btn.classList.add('loading'); btn.disabled = true;
+
+        try {
+            const res = await fetch('/api/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    length: parseInt(document.getElementById('gen-length').value) || 20,
+                    lowercase: document.getElementById('gen-lower').checked,
+                    uppercase: document.getElementById('gen-upper').checked,
+                    digits: document.getElementById('gen-digits').checked,
+                    symbols: document.getElementById('gen-symbols').checked,
+                }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                genPwd = data.password;
+                document.getElementById('gen-output').textContent = data.password;
+                const s = data.strength;
+                document.getElementById('gen-strength').innerHTML = `
+                    <span class="strength-badge ${getStrengthClass(s.label)}">${s.label}</span>
+                    <span style="margin-left:8px;font-size:0.85rem;color:var(--text-secondary)">
+                        Score: ${s.score}/100 · ${s.entropy} bits
+                    </span>`;
+                document.getElementById('btn-copy-gen').disabled = false;
+            } else showToast(data.message, 'error');
+        } catch (e) { showToast('Error.', 'error'); }
+        finally { btn.classList.remove('loading'); btn.disabled = false; }
+    }
+
+    let gcTimer;
+    async function copyGen() {
+        if (!genPwd) return;
+        try {
+            await navigator.clipboard.writeText(genPwd);
+            showToast('Copied! Clears in 20s.', 'success');
+            clearTimeout(gcTimer);
+            gcTimer = setTimeout(async () => { try { await navigator.clipboard.writeText(''); showToast('Clipboard cleared.', 'info'); } catch (e) { } }, 20000);
+        } catch (e) { showToast('Copy failed.', 'error'); }
+    }
+</script>
+{% endblock %}
